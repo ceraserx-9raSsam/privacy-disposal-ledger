@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profilePath(uid) {
+      return /databases/$(database)/documents/privacyLedgerUsers/$(uid);
+    }
+    function userInfo(uid) { return get(profilePath(uid)).data; }
+    function active() {
+      return signedIn() && exists(profilePath(request.auth.uid))
+        && userInfo(request.auth.uid).active == true
+        && userInfo(request.auth.uid).role in ['admin', 'staff'];
+    }
+    function admin() { return active() && userInfo(request.auth.uid).role == 'admin'; }
+    function yearPath(year) {
+      return /databases/$(database)/documents/privacyLedgerYears/$(year);
+    }
+    function recordPath(year, id) {
+      return /databases/$(database)/documents/privacyLedgerYears/$(year)/records/$(id);
+    }
+    function validProfile(d) {
+      return d.keys().hasOnly(['name','role','active'])
+        && d.keys().hasAll(['name','role','active'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.role in ['admin','staff'] && d.active is bool;
+    }
+    function validYear(d, year) {
+      return year.matches('^[0-9]{4}$')
+        && d.keys().hasOnly(['year','approver','nextNumber','lastRecordId'])
+        && d.keys().hasAll(['year','approver','nextNumber','lastRecordId'])
+        && d.year == year
+        && d.approver is string && d.approver.size() > 0 && d.approver.size() <= 80
+        && d.nextNumber is int && d.nextNumber > 0 && d.nextNumber <= 2147483647
+        && d.lastRecordId is string && d.lastRecordId.size() <= 200;
+    }
+    function validDate(s) {
+      return s is string && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+    function validRecord(d) {
+      return d.keys().hasOnly(['no','ownerUid','person','name','type','typeOther','created','disposed','reason','deleted','version','createdAt','updatedAt','createdBy','updatedBy'])
+        && d.keys().hasAll(['no','ownerUid','person','name','type','typeOther','created','disposed','reason','deleted','version','createdAt','updatedAt','createdBy','updatedBy'])
+        && d.no is int && d.no > 0
+        && d.ownerUid is string && d.ownerUid.size() <= 128
+        && d.person is string && d.person.size() > 0 && d.person.size() <= 80
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 500
+        && d.type in ['기록물','인쇄물','파일','기타']
+        && d.typeOther is string && d.typeOther.size() <= 80
+        && ((d.type == '기타' && d.typeOther.size() > 0) || (d.type != '기타' && d.typeOther == ''))
+        && validDate(d.created) && (d.disposed == '' || validDate(d.disposed))
+        && d.reason is string && d.reason.size() <= 300
+        && d.deleted is bool && d.version is int && d.version > 0
+        && d.createdAt is timestamp && d.updatedAt is timestamp
+        && d.createdBy is string && d.updatedBy is string;
+    }
+    function mayAssign(d) {
+      return d.ownerUid == '' ||
+        (exists(profilePath(d.ownerUid)) && userInfo(d.ownerUid).active == true && userInfo(d.ownerUid).name == d.person);
+    }
+    function newOwner(d) {
+      return (admin() && mayAssign(d)) ||
+        (!admin() && d.ownerUid == request.auth.uid && d.person == userInfo(request.auth.uid).name);
+    }
+    function changeOwner(old, next) {
+      return (old.ownerUid == next.ownerUid && old.person == next.person)
+        || (admin() && mayAssign(next));
+    }
+    function incrementWithRecord(year, old, next) {
+      return next.diff(old).affectedKeys().hasOnly(['nextNumber','lastRecordId'])
+        && next.nextNumber == old.nextNumber + 1
+        && next.lastRecordId.size() > 0
+        && !exists(recordPath(year, next.lastRecordId))
+        && getAfter(recordPath(year, next.lastRecordId)).data.no == old.nextNumber
+        && getAfter(recordPath(year, next.lastRecordId)).data.createdBy == request.auth.uid;
+    }
+    match /privacyLedgerUsers/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow create: if admin() && validProfile(request.resource.data);
+      allow update: if admin() && validProfile(request.resource.data)
+        && (uid != request.auth.uid || (request.resource.data.role == 'admin' && request.resource.data.active == true));
+      allow delete: if false;
+    }
+    match /privacyLedgerYears/{year} {
+      allow read: if active();
+      allow create: if admin() && validYear(request.resource.data,year)
+        && request.resource.data.nextNumber == 1 && request.resource.data.lastRecordId == '';
+      allow update: if active() && validYear(request.resource.data,year) &&
+        ((admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approver']))
+          || incrementWithRecord(year, resource.data, request.resource.data));
+      allow delete: if false;
+      match /records/{id} {
+        allow read: if active() && (admin() || resource.data.ownerUid == request.auth.uid);
+        allow create: if active() && validRecord(request.resource.data)
+          && newOwner(request.resource.data)
+          && request.resource.data.deleted == false && request.resource.data.version == 1
+          && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+          && request.resource.data.createdBy == request.auth.uid && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.no == get(yearPath(year)).data.nextNumber
+          && getAfter(yearPath(year)).data.nextNumber == get(yearPath(year)).data.nextNumber + 1
+          && getAfter(yearPath(year)).data.lastRecordId == id;
+        allow update: if active() && validRecord(request.resource.data)
+          && (admin() || (resource.data.ownerUid == request.auth.uid && resource.data.deleted == false))
+          && changeOwner(resource.data, request.resource.data)
+          && request.resource.data.no == resource.data.no
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.version == resource.data.version + 1
+          && request.resource.data.updatedAt == request.time && request.resource.data.updatedBy == request.auth.uid;
+        // Soft deletion preserves the register's audit trail. Admins can restore.
+        allow delete: if false;
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
