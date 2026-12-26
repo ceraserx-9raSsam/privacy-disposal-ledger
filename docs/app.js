@@ -1,11 +1,12 @@
 import {firebaseConfig} from "./firebase-config.js";
 import {clean,normalizeDate,validateFields,displayType,validYear,outputRows,migrationPlan} from "./model.js";
-import {headers,widths,pages,makeXlsx} from "./export.js";
+import {headers,widths,pages,makeXlsx,printDate,rowLayout} from "./export.js?v=2.2";
 
 const $=id=>document.getElementById(id);
 const sdk="https://www.gstatic.com/firebasejs/13.5.1/";
 let auth,db,F,A,account=null,profile=null,years=[],staff=[],roster=[],records=[],year="",editing=null,editVersion=null,selected=new Set(),stops=[],recordStop=null,ready=false,viewToken=0,loginToken=0;
 const me=()=>profile?.role==="admin";
+const SCREEN_PAGE_SIZE=10;let screenPage=1,previewPageIndex=0;
 const YEAR="privacyLedgerYears", USERS="privacyLedgerUsers";
 const rosterRef=()=>F.doc(db,"privacyLedgerSettings","staffRoster");
 const docYear=y=>F.doc(db,YEAR,y);
@@ -18,11 +19,13 @@ function setStatus(text,warning=false){msg("status",text);$("status").classList.
 function cell(tr,v,className=""){let td=document.createElement("td");td.textContent=String(v??"");if(className)td.className=className;tr.appendChild(td);return td}
 function button(label,cb,cls=""){let b=document.createElement("button");b.type="button";b.textContent=label;b.className="small "+cls;b.onclick=cb;return b}
 function setOptions(el,options,value){el.replaceChildren();for(let [v,t] of options)el.add(new Option(t,v));if(options.some(([v])=>v===value))el.value=value}
-function clearSession(){viewToken++;if(recordStop)recordStop();recordStop=null;for(let fn of stops)fn();stops=[];profile=null;years=[];staff=[];roster=[];records=[];selected.clear();year="";editing=null;ready=false;for(let d of document.querySelectorAll("dialog[open]"))d.close();$("printRoot").replaceChildren();$("previewRoot").replaceChildren();$("rows").replaceChildren();$("staffList").replaceChildren();$("yearsList").replaceChildren();$("account").hidden=true;$("appScreen").hidden=true;$("authScreen").hidden=false;$("password").value="";$("recordForm").reset();$("search").value="";setOptions($("yearSelect"),[],"");$("saveBtn").disabled=true}
+function clearSession(){viewToken++;if(recordStop)recordStop();recordStop=null;for(let fn of stops)fn();stops=[];profile=null;years=[];staff=[];roster=[];records=[];selected.clear();screenPage=1;year="";editing=null;ready=false;for(let d of document.querySelectorAll("dialog[open]"))d.close();$("printRoot").replaceChildren();$("previewRoot").replaceChildren();$("rows").replaceChildren();$("staffList").replaceChildren();$("yearsList").replaceChildren();$("account").hidden=true;$("appScreen").hidden=true;$("authScreen").hidden=false;$("password").value="";$("recordForm").reset();$("search").value="";setOptions($("yearSelect"),[],"");$("saveBtn").disabled=true}
 function showSession(){
  $("authScreen").hidden=true;$("appScreen").hidden=false;$("account").hidden=false;
  msg("accountLabel",profile.name+" · "+(me()?"관리자":"교원 공용"));
  $("adminTools").hidden=!me();$("statusFilterWrap").hidden=!me();
+ for(let id of ["excel","preview","approvalNote","selectHead","selectCol"])$(id).hidden=!me();
+ $("appScreen").classList.toggle("staff-mode",!me());
  $("adminPersonWrap").hidden=!me();$("staffPersonWrap").hidden=me();
  msg("viewLabel",me()?"학교 전체 기록":"공용 계정 기록");
  refreshRoster();
@@ -49,7 +52,7 @@ async function onAuth(user){
    if(token!==loginToken)return;years=snap.docs.map(d=>({id:d.id,...d.data()})).filter(d=>validYear(d.year)).sort((a,b)=>Number(b.year)-Number(a.year));
    let prior=year,wanted=years.some(y=>y.year===prior)?prior:(years.find(y=>y.year===String(new Date().getFullYear()))?.year||years[0]?.year||"");
    setOptions($("yearSelect"),years.map(x=>[x.year,x.year+"년"]),wanted);$("noYear").hidden=!!wanted;$("layout").hidden=!wanted;
-   $("excel").disabled=!wanted;$("preview").disabled=!wanted;
+   $("excel").disabled=!wanted||!me();$("preview").disabled=!wanted||!me();
    if(wanted!==prior)selectYear(wanted);else refreshYearList();
   },e=>setStatus(errText(e),true)));
   if(me())stops.push(F.onSnapshot(F.collection(db,USERS),snap=>{if(token!==loginToken)return;staff=snap.docs.map(d=>({uid:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name),"ko"));refreshOwners();renderStaff()},e=>msg("staffError",errText(e))));
@@ -72,7 +75,7 @@ $("resetPassword").onclick=async()=>{if(!auth)return;let email=clean($("email").
 $("logout").onclick=()=>A.signOut(auth);
 function selectYear(v){
  if(recordStop)recordStop();recordStop=null;
- year=v;editing=null;selected.clear();records=[];ready=false;resetForm();render();refreshYearList();
+ year=v;editing=null;selected.clear();screenPage=1;records=[];ready=false;resetForm();render();refreshYearList();
  if(!year)return;
  let token=++viewToken;setStatus("연도별 기록 불러오는 중…");const col=F.collection(db,YEAR,year,"records");
  const q=me()?col:F.query(col,F.where("ownerUid","==",account.uid));
@@ -152,19 +155,29 @@ function filtered(){
  return records.filter(r=>(s==="all"||(s==="active"&&!r.deleted)||(s==="deleted"&&r.deleted)||(s==="unassigned"&&!r.deleted&&!r.ownerUid))&&(!t||r.type===t)&&(!q||[r.no,r.name,displayType(r),r.person,r.reason,r.created,r.disposed].join(" ").toLowerCase().includes(q)))
 }
 function render(){
- const list=filtered(),tb=$("rows");tb.replaceChildren();
+ const all=filtered();screenPage=Math.min(Math.max(1,screenPage),Math.max(1,Math.ceil(all.length/SCREEN_PAGE_SIZE)));
+ const list=all.slice((screenPage-1)*SCREEN_PAGE_SIZE,screenPage*SCREEN_PAGE_SIZE),tb=$("rows");tb.replaceChildren();
  for(let r of list){
   const tr=document.createElement("tr");if(r.deleted)tr.className="record-disabled";
-  const td=cell(tr,""),cb=document.createElement("input");cb.type="checkbox";cb.checked=selected.has(r.id);cb.disabled=!!r.deleted;cb.setAttribute("aria-label",r.no+"번 선택");cb.onchange=()=>{cb.checked?selected.add(r.id):selected.delete(r.id);summary()};td.append(cb);
+  if(me()){const td=cell(tr,""),cb=document.createElement("input");cb.type="checkbox";cb.checked=selected.has(r.id);cb.disabled=!!r.deleted;cb.setAttribute("aria-label",r.no+"번 선택");cb.onchange=()=>{cb.checked?selected.add(r.id):selected.delete(r.id);summary()};td.append(cb)}
   cell(tr,r.no);cell(tr,r.name);cell(tr,displayType(r));cell(tr,r.created);cell(tr,r.disposed);cell(tr,r.reason);let p=cell(tr,r.person);if(me()&&!r.ownerUid){let span=document.createElement("div");span.textContent="미배정";span.className="compact-label";p.append(span)}
   let actions=cell(tr,"","row-actions");if(r.deleted){if(me())actions.append(button("복원",()=>markDeleted(r,false)))}else{actions.append(button("수정",()=>editRecord(r.id)));if(me())actions.append(button("삭제",()=>markDeleted(r,true),"danger"))}tb.append(tr)
  }
- if(!list.length){let tr=document.createElement("tr"),td=cell(tr,ready?"등록된 기록이 없습니다.":"기록을 불러오는 중입니다.","empty");td.colSpan=9;tb.append(tr)}
+ if(!list.length){let tr=document.createElement("tr"),td=cell(tr,ready?"등록된 기록이 없습니다.":"기록을 불러오는 중입니다.","empty");td.colSpan=me()?9:8;tb.append(tr)}
  msg("count",records.filter(r=>!r.deleted).length+"건");summary();
 }
-function summary(){let list=filtered().filter(r=>!r.deleted);$("allCheck").checked=list.length>0&&list.every(r=>selected.has(r.id));$("allCheck").indeterminate=list.some(r=>selected.has(r.id))&&!$("allCheck").checked;msg("summary","조회 "+list.length+"건 · 선택 "+selected.size+"건")}
-$("allCheck").onchange=e=>{for(let r of filtered().filter(r=>!r.deleted))e.target.checked?selected.add(r.id):selected.delete(r.id);render()};
-$("search").oninput=render;$("typeFilter").onchange=render;$("statusFilter").onchange=render;
+function screenRows(){return filtered().slice((screenPage-1)*SCREEN_PAGE_SIZE,screenPage*SCREEN_PAGE_SIZE)}
+function summary(){
+ const all=filtered(),list=screenRows().filter(r=>!r.deleted),count=all.length,total=Math.max(1,Math.ceil(count/SCREEN_PAGE_SIZE));
+ $("allCheck").checked=list.length>0&&list.every(r=>selected.has(r.id));$("allCheck").indeterminate=list.some(r=>selected.has(r.id))&&!$("allCheck").checked;
+ msg("summary","총 "+count+"건"+(count?" · "+((screenPage-1)*SCREEN_PAGE_SIZE+1)+"–"+Math.min(screenPage*SCREEN_PAGE_SIZE,count)+"번 표시":"")+(me()?" · 선택 "+selected.size+"건":""));
+ msg("pageLabel",screenPage+" / "+total);$("prevPage").disabled=screenPage<=1;$("nextPage").disabled=screenPage>=total;
+}
+$("prevPage").onclick=()=>{if(screenPage>1){screenPage--;render()}};
+$("nextPage").onclick=()=>{if(screenPage*SCREEN_PAGE_SIZE<filtered().length){screenPage++;render()}};
+$("allCheck").onchange=e=>{if(!me())return;for(let r of screenRows().filter(r=>!r.deleted))e.target.checked?selected.add(r.id):selected.delete(r.id);render()};
+function filterChanged(){screenPage=1;render()}
+$("search").oninput=filterChanged;$("typeFilter").onchange=filterChanged;$("statusFilter").onchange=filterChanged;
 function refreshYearList(){let tb=$("yearsList");tb.replaceChildren();for(let y of years){let tr=document.createElement("tr");cell(tr,y.year);cell(tr,y.approver);cell(tr,"").append(button("설정",()=>{$("yearInput").value=y.year;$("approvalInput").value=y.approver}));tb.append(tr)}}
 $("annualSettings").onclick=()=>{let m=yearMeta();$("yearInput").value=m?.year||new Date().getFullYear();$("approvalInput").value=m?.approver||"";msg("yearError","");refreshYearList();$("yearDialog").showModal()};
 $("yearInput").oninput=()=>{let m=years.find(x=>x.year===$("yearInput").value);$("approvalInput").value=m?.approver||""};
@@ -204,13 +217,39 @@ $("migrateFile").onchange=async e=>{let file=e.target.files[0];if(!file)return;l
  alert("이관 완료: 추가 "+done+"건, 기존 이관 기록 "+skipped+"건 건너뜀.");
  }catch(err){alert("이관 중단: "+errText(err)+" / 추가 "+done+"건. 같은 파일을 다시 선택하면 완료된 기록은 중복 등록되지 않습니다.")}finally{e.target.value="";$("migrate").disabled=false}};
 function scopeRecords(){let s=$("scope").value;return s==="selected"?records.filter(r=>selected.has(r.id)&&!r.deleted):s==="filtered"?filtered().filter(r=>!r.deleted):records.filter(r=>!r.deleted)}
-function createPrint(list,fill,root){root.replaceChildren();const wsum=widths.reduce((a,b)=>a+b,0);for(let [i,group] of pages(list,fill).entries()){let wrap=document.createElement("section");wrap.className="sheet"+(i===0?" first":"");let table=document.createElement("table"),cg=document.createElement("colgroup");for(let w of widths){let c=document.createElement("col");c.style.width=(100*w/wsum)+"%";cg.append(c)}table.append(cg);let thead=document.createElement("thead"),tr=document.createElement("tr");for(let h of headers){let th=document.createElement("th");th.textContent=h;tr.append(th)}thead.append(tr);table.append(thead);let tb=document.createElement("tbody");for(let r of group){let tr=document.createElement("tr");for(let v of r?[r.no,r.name,r.type,r.created,r.disposed,r.reason,r.person,r.approval]:Array(8).fill(""))cell(tr,v);tb.append(tr)}table.append(tb);wrap.append(table);root.append(wrap)}}
 function printData(){return outputRows(scopeRecords(),yearMeta()?.approver)}
-function preview(){let data=printData();createPrint(data,$("fillPage").checked,$("previewRoot"));msg("previewInfo",year+"년 · "+data.length+"건 / "+pages(data,$("fillPage").checked).length+"쪽");$("printBtn").disabled=!data.length;$("printExcel").disabled=!data.length}
-function openPreview(){if(!ready||!year)return;setOptions($("scope"), [["all",me()?"전체 기록":"교원 공용 기록"],["filtered","검색 결과"],["selected","선택 기록"]],selected.size?"selected":"all");preview();$("printDialog").showModal()}
-$("preview").onclick=openPreview;$("excel").onclick=openPreview;$("scope").onchange=preview;$("fillPage").onchange=preview;
-$("printBtn").onclick=()=>{if(!ready)return;createPrint(printData(),$("fillPage").checked,$("printRoot"));$("printDialog").close();window.print()};
+function createPrint(list,root,date){
+ root.replaceChildren();const wsum=widths.reduce((a,b)=>a+b,0),groups=pages(list);
+ for(let [i,group] of groups.entries()){
+  let wrap=document.createElement("section");wrap.className="sheet";
+  let heading=document.createElement("h2");heading.className="print-title";heading.textContent="개인정보 파기대장";wrap.append(heading);
+  let subtitle=document.createElement("div");subtitle.className="print-year";subtitle.textContent=year+"학년도";wrap.append(subtitle);
+  let table=document.createElement("table");table.className="ledger-print-table";let cg=document.createElement("colgroup");
+  for(let w of widths){let c=document.createElement("col");c.style.width=(100*w/wsum)+"%";cg.append(c)}table.append(cg);
+  let thead=document.createElement("thead"),tr=document.createElement("tr");for(let h of headers){let th=document.createElement("th");th.textContent=h;tr.append(th)}thead.append(tr);table.append(thead);
+  let tb=document.createElement("tbody");
+  for(let r of group){let tr=document.createElement("tr"),layout=rowLayout(r);tr.style.height=layout.height+"pt";for(let v of [r.no,r.name,r.type,r.created,r.disposed,r.reason,r.person,r.approval]){let td=cell(tr,String(v??"").replace(/\s+/g," "));td.style.fontSize=layout.font+"pt"}tb.append(tr)}table.append(tb);wrap.append(table);
+  if(i===groups.length-1&&list.length){
+   let bottom=document.createElement("div");bottom.className="print-approval";
+   let d=document.createElement("div");d.className="print-date";d.textContent="출력일자: "+date;bottom.append(d);
+   let sign=document.createElement("table");sign.className="approval-table";sign.setAttribute("aria-label","결재란");let signCols=document.createElement("colgroup");for(let w of [13,29,29,29]){let c=document.createElement("col");c.style.width=w+"%";signCols.append(c)}sign.append(signCols);
+   let body=document.createElement("tbody"),top=document.createElement("tr"),label=cell(top,"결\n재","approval-label");label.rowSpan=2;for(let title of ["담당자","교감","교장"]){let th=document.createElement("th");th.textContent=title;top.append(th)}let signature=document.createElement("tr");for(let j=0;j<3;j++)cell(signature,"");body.append(top,signature);sign.append(body);bottom.append(sign);wrap.append(bottom);
+  }
+  root.append(wrap)
+ }return groups.length
+}
+function showPreviewPage(){
+ let sheets=[...$("previewRoot").children],total=sheets.length;previewPageIndex=Math.max(0,Math.min(previewPageIndex,Math.max(total-1,0)));
+ sheets.forEach((node,i)=>node.hidden=i!==previewPageIndex);
+ msg("previewPage",(previewPageIndex+1)+" / "+Math.max(1,total));$("previewPrev").disabled=previewPageIndex===0;$("previewNext").disabled=previewPageIndex>=total-1;
+ $("previewRoot").scrollTop=0;
+}
+$("previewPrev").onclick=()=>{previewPageIndex--;showPreviewPage()};$("previewNext").onclick=()=>{previewPageIndex++;showPreviewPage()};
+function preview(){if(!me())return;let data=printData(),count=createPrint(data,$("previewRoot"),printDate());previewPageIndex=0;showPreviewPage();msg("previewInfo",year+"학년도 · "+data.length+"건 / "+count+"쪽");$("printBtn").disabled=!data.length;$("printExcel").disabled=!data.length}
+function openPreview(){if(!me()||!ready||!year)return;setOptions($("scope"), [["all","전체 기록"],["filtered","검색 결과"],["selected","선택 기록"]],selected.size?"selected":"all");preview();$("printDialog").showModal()}
+$("preview").onclick=openPreview;$("excel").onclick=openPreview;$("scope").onchange=preview;
+$("printBtn").onclick=()=>{if(!me()||!ready)return;const list=printData();if(!list.length)return;createPrint(list,$("printRoot"),printDate());$("printDialog").close();window.print()};
 window.addEventListener("afterprint",()=>$("printRoot").replaceChildren());
 function download(blob,name){let a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000)}
-$("printExcel").onclick=()=>{if(!ready)return;let a=printData();if(a.length)download(makeXlsx(a,$("fillPage").checked),year+"년_개인정보_파기대장.xlsx")};
+$("printExcel").onclick=()=>{if(!me()||!ready)return;let a=printData();if(a.length)download(makeXlsx(a,year,printDate()),year+"년_개인정보_파기대장.xlsx")};
 init();
