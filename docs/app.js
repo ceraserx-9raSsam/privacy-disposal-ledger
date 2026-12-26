@@ -1,6 +1,6 @@
 import {firebaseConfig} from "./firebase-config.js";
 import {clean,normalizeDate,validateFields,displayType,validYear,outputRows,migrationPlan} from "./model.js";
-import {headers,widths,pages,makeXlsx,printDate,rowLayout} from "./export.js?v=2.3";
+import {headers,widths,pages,makeXlsx,printDate,rowLayout,schoolNameForYear} from "./export.js?v=2.4";
 
 const $=id=>document.getElementById(id);
 const sdk="https://www.gstatic.com/firebasejs/13.5.1/";
@@ -13,6 +13,7 @@ const docYear=y=>F.doc(db,YEAR,y);
 const docRecord=(y,id)=>F.doc(db,YEAR,y,"records",id);
 const docUser=uid=>F.doc(db,USERS,uid);
 const yearMeta=()=>years.find(x=>x.year===year);
+const outputSchool=()=>schoolNameForYear(year,yearMeta()?.schoolName);
 function msg(id,text){$(id).textContent=text||""}
 function errText(e){if(e?.code==="permission-denied")return "접근 권한이 없거나 권한이 변경되었습니다. 관리자에게 문의하세요.";if(e?.code==="unavailable")return "네트워크 연결을 확인한 뒤 다시 시도하세요.";return e?.message||"작업을 완료하지 못했습니다."}
 function setStatus(text,warning=false){msg("status",text);$("status").classList.toggle("syncwarn",warning)}
@@ -178,14 +179,15 @@ $("nextPage").onclick=()=>{if(screenPage*SCREEN_PAGE_SIZE<filtered().length){scr
 $("allCheck").onchange=e=>{if(!me())return;for(let r of screenRows().filter(r=>!r.deleted))e.target.checked?selected.add(r.id):selected.delete(r.id);render()};
 function filterChanged(){screenPage=1;render()}
 $("search").oninput=filterChanged;$("typeFilter").onchange=filterChanged;$("statusFilter").onchange=filterChanged;
-function refreshYearList(){let tb=$("yearsList");tb.replaceChildren();for(let y of years){let tr=document.createElement("tr");cell(tr,y.year);cell(tr,y.approver);cell(tr,"").append(button("설정",()=>{$("yearInput").value=y.year;$("approvalInput").value=y.approver}));tb.append(tr)}}
-$("annualSettings").onclick=()=>{let m=yearMeta();$("yearInput").value=m?.year||new Date().getFullYear();$("approvalInput").value=m?.approver||"";msg("yearError","");refreshYearList();$("yearDialog").showModal()};
-$("yearInput").oninput=()=>{let m=years.find(x=>x.year===$("yearInput").value);$("approvalInput").value=m?.approver||""};
+function loadYearSettings(y){let m=years.find(x=>x.year===String(y));$("yearInput").value=y;$("approvalInput").value=m?.approver||"";$("schoolInput").value=schoolNameForYear(y,m?.schoolName)}
+function refreshYearList(){let tb=$("yearsList");tb.replaceChildren();for(let y of years){let tr=document.createElement("tr");cell(tr,y.year);cell(tr,schoolNameForYear(y.year,y.schoolName));cell(tr,y.approver);cell(tr,"").append(button("설정",()=>loadYearSettings(y.year)));tb.append(tr)}}
+$("annualSettings").onclick=()=>{loadYearSettings(yearMeta()?.year||new Date().getFullYear());msg("yearError","");refreshYearList();$("yearDialog").showModal()};
+$("yearInput").oninput=()=>{let y=$("yearInput").value,m=years.find(x=>x.year===y);$("approvalInput").value=m?.approver||"";$("schoolInput").value=schoolNameForYear(y,m?.schoolName)};
 $("yearForm").onsubmit=async e=>{
  e.preventDefault();if(!me())return;
- let y=clean($("yearInput").value),approver=clean($("approvalInput").value);
- if(!validYear(y)||!approver||approver.length>80){msg("yearError","생성년도와 결재담당자 이름을 확인하세요.");return}
- try{await F.runTransaction(db,async tx=>{let ref=docYear(y),s=await tx.get(ref);if(s.exists())tx.update(ref,{approver});else tx.set(ref,{year:y,approver,nextNumber:1,lastRecordId:""})});$("yearDialog").close();setStatus(y+"년 대장 설정 저장됨");if(years.some(x=>x.year===y)){$("yearSelect").value=y;selectYear(y)}}catch(e){msg("yearError",errText(e))}
+ let y=clean($("yearInput").value),approver=clean($("approvalInput").value),schoolName=clean($("schoolInput").value);
+ if(!validYear(y)||!approver||approver.length>80||!schoolName||schoolName.length>50){msg("yearError","생성년도, 학교명(50자 이내), 결재담당자 이름을 확인하세요.");return}
+ try{await F.runTransaction(db,async tx=>{let ref=docYear(y),s=await tx.get(ref);if(s.exists())tx.update(ref,{approver,schoolName});else tx.set(ref,{year:y,approver,schoolName,nextNumber:1,lastRecordId:""})});$("yearDialog").close();setStatus(y+"년 대장 설정 저장됨");if(years.some(x=>x.year===y)){$("yearSelect").value=y;selectYear(y)}}catch(e){msg("yearError",errText(e))}
 };
 function renderStaff(){let tb=$("staffList");tb.replaceChildren();for(let s of staff){let tr=document.createElement("tr");cell(tr,s.name);cell(tr,s.role==="admin"?"관리자":"교원 공용");cell(tr,s.active?"사용":"접근 차단");cell(tr,"").append(button("수정",()=>{for(let [id,v] of [["staffUid",s.uid],["staffName",s.name],["staffRole",s.role],["staffActive",String(s.active)]])$(id).value=v;msg("staffError","")}));tb.append(tr)}}
 $("staffSettings").onclick=()=>{$("staffForm").reset();$("rosterNames").value=roster.join("\n");msg("rosterError","");msg("staffError","");renderStaff();$("staffDialog").showModal()};
@@ -223,7 +225,7 @@ function createPrint(list,root,date){
  for(let [i,group] of groups.entries()){
   let wrap=document.createElement("section");wrap.className="sheet";
   let heading=document.createElement("h2");heading.className="print-title";heading.textContent="개인정보 파기대장";wrap.append(heading);
-  let subtitle=document.createElement("div");subtitle.className="print-year";subtitle.textContent=year+"학년도";wrap.append(subtitle);
+  let subtitle=document.createElement("div");subtitle.className="print-year";let acad=document.createElement("span");acad.textContent=year+"학년도";let school=document.createElement("span");school.className="print-school";school.textContent=outputSchool();subtitle.append(acad,school);wrap.append(subtitle);
   let table=document.createElement("table");table.className="ledger-print-table";let cg=document.createElement("colgroup");
   for(let w of widths){let c=document.createElement("col");c.style.width=(100*w/wsum)+"%";cg.append(c)}table.append(cg);
   let thead=document.createElement("thead"),tr=document.createElement("tr");for(let h of headers){let th=document.createElement("th");th.textContent=h;tr.append(th)}thead.append(tr);table.append(thead);
@@ -251,5 +253,5 @@ $("preview").onclick=openPreview;$("excel").onclick=openPreview;$("scope").oncha
 $("printBtn").onclick=()=>{if(!me()||!ready)return;const list=printData();if(!list.length)return;createPrint(list,$("printRoot"),printDate());$("printDialog").close();window.print()};
 window.addEventListener("afterprint",()=>$("printRoot").replaceChildren());
 function download(blob,name){let a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000)}
-$("printExcel").onclick=()=>{if(!me()||!ready)return;let a=printData();if(a.length)download(makeXlsx(a,year,printDate()),year+"년_개인정보_파기대장.xlsx")};
+$("printExcel").onclick=()=>{if(!me()||!ready)return;let a=printData();if(a.length)download(makeXlsx(a,year,printDate(),outputSchool()),year+"년_개인정보_파기대장.xlsx")};
 init();

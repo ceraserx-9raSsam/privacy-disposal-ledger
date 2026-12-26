@@ -29,15 +29,17 @@ const printStyles=(()=>{
  for(let fontId of [4,5,6])for(let kind of ["text","date","number"]){
   xfs+='<xf borderId="3" fillId="0" fontId="'+fontId+'" numFmtId="'+(kind==="date"?165:0)+'" xfId="0" applyAlignment="1" applyFont="1" applyBorder="1" applyNumberFormat="1"><alignment horizontal="center" vertical="center" wrapText="'+(kind==="text"?1:0)+'"/></xf>';
  }
- return originalStyles.replace('<fonts count="3">','<fonts count="7">').replace('</fonts>',fonts+'</fonts>').replace('<cellXfs count="24">','<cellXfs count="34">').replace('</cellXfs>',xfs+'</cellXfs>')
+ xfs+='<xf borderId="0" fillId="0" fontId="1" numFmtId="0" xfId="0" applyAlignment="1" applyFont="1"><alignment horizontal="right" vertical="center" shrinkToFit="1"/></xf>';
+ return originalStyles.replace('<fonts count="3">','<fonts count="7">').replace('</fonts>',fonts+'</fonts>').replace('<cellXfs count="24">','<cellXfs count="35">').replace('</cellXfs>',xfs+'</cellXfs>')
 })();
-export function makeXlsx(list,year,date=printDate()){
+export function schoolNameForYear(year,schoolName){const stored=String(schoolName??"").trim();return stored|| (String(year)==="2026"?"추자초등학교(신양분교장 포함)":"추자초등학교")}
+export function makeXlsx(list,year,date=printDate(),schoolName=schoolNameForYear(year)){
  let row=0,out='',breaks=[],merges=[],group=pages(list);
  function add(height,cells){row++;out+='<row r="'+row+'" ht="'+height+'" customHeight="1">'+cells(row)+'</row>';return row}
  for(let [i,part] of group.entries()){
   if(i)breaks.push(row);
   let title=add(24,r=>xc(r,0,"개인정보 파기대장",24));merges.push("A"+title+":H"+title);
-  let subtitle=add(20,r=>xc(r,0,String(year)+"학년도",5));merges.push("A"+subtitle+":H"+subtitle);
+  let subtitle=add(20,r=>xc(r,0,String(year)+"학년도",5)+xc(r,2,schoolNameForYear(year,schoolName),34));merges.push("A"+subtitle+":B"+subtitle,"C"+subtitle+":H"+subtitle);
   add(24,r=>headers.map((h,j)=>xc(r,j,h,[7,8,7,9,9,7,7,10][j])).join(""));
   for(let item of part){let l=rowLayout(item),base=l.font===8.5?25:l.font===7.5?28:31;add(l.height,r=>[item.no,...fields.map(f=>item[f])].map((v,j)=>xc(r,j,[3,4].includes(j)?v:String(v??"").replace(/\s+/g," "),base+(j===0?2:[3,4].includes(j)?1:0),j===0?"number":[3,4].includes(j)?"date":"text")).join(""))}
   if(i===group.length-1&&list.length){

@@ -40,3 +40,46 @@
  .preview-wrap{max-height:calc(92vh - 125px);padding:12px;overflow:auto}
  .preview-wrap .sheet{zoom:.83;margin:0 auto}
 }
+
+/* V2.4 — fresh spring green theme, print stays monochrome. */
+.school-setting{grid-column:1/-1}
+.sheet .print-year{display:flex;align-items:center;justify-content:space-between;gap:12pt;font-size:11pt;line-height:17pt;height:17pt;}
+.sheet .print-year>span:first-child{flex:0 0 auto;white-space:nowrap;}
+.sheet .print-school{flex:1 1 auto;min-width:0;text-align:right;font-size:10.5pt;white-space:nowrap;font-weight:600;}
+@media screen {
+ :root{color:#203c2b;background:#eef7ee;--nav:#216646;--blue:#277f4c;--line:#d1e6d6;--muted:#637d69}
+ body{background:#eef7ee}
+ header{background:linear-gradient(107deg,#205e43 0%,#2b8758 75%,#438f4b 100%);color:#fff;box-shadow:0 2px 14px #235c3520}
+ header .school{color:#d4f0d9}
+ header .local{color:#e1f3e5;border-color:#a4ceb1}
+ .account button{border-color:#badcc1;color:#fff}
+ .account button:hover{background:#397956}
+ .panel,.inner-panel{background:#fff;border-color:#cfe4d3;box-shadow:0 3px 15px #2b693807}
+ .panel h3,.dialog-head h3,.inner-panel h4{color:#244b34}
+ label{color:#385844}
+ input,select,textarea{background:#fff;color:#23422d;border-color:#bfd7c1}
+ input:focus,select:focus,textarea:focus{border-color:#318857;box-shadow:0 0 0 3px #31885724}
+ input::placeholder,textarea::placeholder{color:#8ca090}
+ button{border-color:#cce0ce;color:#2b5035;background:#fff}
+ button:hover:not(:disabled){background:#e7f5e8;border-color:#91c49d}
+ button.primary{color:#fff;background:#277b4b;border-color:#277b4b}
+ button.primary:hover:not(:disabled){color:#fff;background:#1e673b;border-color:#1e673b}
+ button.primary:active{background:#195c35}
+ button.danger{color:#b33b3b}
+ .status,.state-pill{color:#247447}
+ .state-pill{background:#e2f3e4}
+ .records th{background:#dff1e1;color:#24543a;border-bottom-color:#bdd7c0}
+ .records td{border-bottom-color:#e2eee2}
+ .records tr:nth-child(even) td{background:#f7fbf6}
+ .records tr:hover td{background:#ebf6e9}
+ .records input[type=checkbox]{accent-color:#277b4b}
+ .dialog-head,.dialog-options{background:#fff;border-bottom-color:#d1e6d6}
+ dialog::backdrop{background:#183d3090}
+ .admin-table th{background:#e3f2e4;color:#28533a}
+ .admin-table td,.admin-table th{border-bottom-color:#d6e8d7}
+ .compact-label,.muted,footer{color:#64806b}
+ .yearpill{background:#3d8253}
+ .preview-wrap{background:#dce9dd}
+ .login-card{border-top:4px solid #4c9d61}
+ .sheet,.sheet table,.sheet th,.sheet td{background:white;color:black}
+}
