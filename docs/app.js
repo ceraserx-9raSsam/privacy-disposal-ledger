@@ -1,6 +1,6 @@
 import {firebaseConfig} from "./firebase-config.js";
 import {clean,normalizeDate,validateFields,displayType,validYear,outputRows,migrationPlan} from "./model.js";
-import {headers,widths,pages,makeXlsx,printDate,rowLayout} from "./export.js?v=2.2";
+import {headers,widths,pages,makeXlsx,printDate,rowLayout} from "./export.js?v=2.3";
 
 const $=id=>document.getElementById(id);
 const sdk="https://www.gstatic.com/firebasejs/13.5.1/";
@@ -231,7 +231,7 @@ function createPrint(list,root,date){
   for(let r of group){let tr=document.createElement("tr"),layout=rowLayout(r);tr.style.height=layout.height+"pt";for(let v of [r.no,r.name,r.type,r.created,r.disposed,r.reason,r.person,r.approval]){let td=cell(tr,String(v??"").replace(/\s+/g," "));td.style.fontSize=layout.font+"pt"}tb.append(tr)}table.append(tb);wrap.append(table);
   if(i===groups.length-1&&list.length){
    let bottom=document.createElement("div");bottom.className="print-approval";
-   let d=document.createElement("div");d.className="print-date";d.textContent="출력일자: "+date;bottom.append(d);
+   let d=document.createElement("div");d.className="print-date";d.textContent=date;bottom.append(d);
    let sign=document.createElement("table");sign.className="approval-table";sign.setAttribute("aria-label","결재란");let signCols=document.createElement("colgroup");for(let w of [13,29,29,29]){let c=document.createElement("col");c.style.width=w+"%";signCols.append(c)}sign.append(signCols);
    let body=document.createElement("tbody"),top=document.createElement("tr"),label=cell(top,"결\n재","approval-label");label.rowSpan=2;for(let title of ["담당자","교감","교장"]){let th=document.createElement("th");th.textContent=title;top.append(th)}let signature=document.createElement("tr");for(let j=0;j<3;j++)cell(signature,"");body.append(top,signature);sign.append(body);bottom.append(sign);wrap.append(bottom);
   }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>개인정보 파기대장</title><link rel="stylesheet" href="./styles.css?v=2.2"></head>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>개인정보 파기대장</title><link rel="stylesheet" href="./styles.css?v=2.3"></head>
 <body><header><div><div class="school">추자초등학교</div><h1>개인정보 파기대장</h1></div><div class="account" id="account" hidden><span id="accountLabel"></span><button id="logout">로그아웃</button></div></header>
 <main id="authScreen">
 <section class="panel login-card"><h2>개인정보 파기대장 로그인</h2><p class="note">교원 공용 계정으로 기록을 작성하거나, 관리자 개인 Google 계정으로 전체 대장을 관리합니다.</p>
@@ -27,4 +27,4 @@
 <dialog id="printDialog"><div class="dialog-head"><h3>출력 미리보기</h3><div class="actions"><button data-close="printDialog">닫기</button><button id="printExcel">엑셀 저장</button><button id="printBtn" class="primary">인쇄 / PDF 저장</button></div></div><div class="dialog-options"><label for="scope">출력 범위</label><select id="scope"><option value="all">전체 기록</option><option value="filtered">검색 결과</option><option value="selected">선택 기록</option></select><span class="note" id="previewInfo"></span><div class="pager preview-pager"><button id="previewPrev" type="button">‹ 이전</button><span id="previewPage"></span><button id="previewNext" type="button">다음 ›</button></div></div><div id="previewRoot" class="preview-wrap"></div></dialog>
 <div id="printRoot" class="print-only"></div>
 <footer>교직원 계정 인증과 서버 권한 정책에 따라 접근이 제한됩니다.</footer>
-<script type="module" src="./app.js?v=2.2"></script></body></html>
+<script type="module" src="./app.js?v=2.3"></script></body></html>

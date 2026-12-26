@@ -4,7 +4,7 @@ export const headers=["번호","개인정보파일명","자료의 종류","생�
 const fields=["name","type","created","disposed","reason","person","approval"];
 export const widths=[7.38,43.25,14.13,11.5,11.63,14,12.63,12.63];
 export const PRINT_PAGE_SIZE=15;
-const BOARD_BODY_PT=342;
+const BOARD_BODY_PT=330;
 const colPoints=widths.map(w=>741*w/widths.reduce((a,b)=>a+b,0));
 const lettersWeight=s=>Array.from(String(s??"").replace(/\s+/g," ")).reduce((n,c)=>n+(/[\x00-\x7f]/.test(c)?.63:1),0);
 export function rowLayout(r){
@@ -41,10 +41,11 @@ export function makeXlsx(list,year,date=printDate()){
   add(24,r=>headers.map((h,j)=>xc(r,j,h,[7,8,7,9,9,7,7,10][j])).join(""));
   for(let item of part){let l=rowLayout(item),base=l.font===8.5?25:l.font===7.5?28:31;add(l.height,r=>[item.no,...fields.map(f=>item[f])].map((v,j)=>xc(r,j,[3,4].includes(j)?v:String(v??"").replace(/\s+/g," "),base+(j===0?2:[3,4].includes(j)?1:0),j===0?"number":[3,4].includes(j)?"date":"text")).join(""))}
   if(i===group.length-1&&list.length){
-   add(9,()=> "");
-   let top=add(22,r=>xc(r,0,"출력일자: "+date,5)+xc(r,4,"결재",11)+["담당자","교감","교장"].map((v,i)=>xc(r,5+i,v,11)).join(""));
+   add(6,()=> "");
+   let dateRow=add(17,r=>xc(r,0,date,4));merges.push("A"+dateRow+":H"+dateRow);
+   let top=add(22,r=>xc(r,4,"결재",11)+["담당자","교감","교장"].map((v,i)=>xc(r,5+i,v,11)).join(""));
    let bottom=add(32,r=>[4,5,6,7].map(j=>xc(r,j,"",11)).join(""));
-   merges.push("A"+top+":D"+bottom,"E"+top+":E"+bottom);
+   merges.push("E"+top+":E"+bottom);
   }
  }
 function xc(r,j,v,style,kind="text"){let p='<c r="'+letters[j]+r+'" s="'+style+'"';if(v===""||v==null)return p+'/>';if(kind==="number")return p+'><v>'+Number(v)+'</v></c>';if(kind==="date")return p+'><v>'+excelDate(v)+'</v></c>';return p+' t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>'}
